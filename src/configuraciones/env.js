@@ -17,6 +17,10 @@ export const env = {
   API_URL_ACADEMY: process.env.API_URL_ACADEMY.replace(/\/$/, ''),
   TIMEOUT_ACADEMY_MS: Number(process.env.TIMEOUT_ACADEMY_MS ?? 8000),
   CORS_ORIGIN: process.env.CORS_ORIGIN?.split(',') ?? true,
+  // LibreOffice para convertir el Excel oficial llenado a PDF (Debian: apt install libreoffice-calc-nogui)
+  SOFFICE_PATH: process.env.SOFFICE_PATH ?? (process.platform === 'darwin' ? '/Applications/LibreOffice.app/Contents/MacOS/soffice' : 'soffice'),
+  PDF_TIMEOUT_MS: Number(process.env.PDF_TIMEOUT_MS ?? 60000),
+  PDF_CONCURRENCIA: Number(process.env.PDF_CONCURRENCIA ?? 2),
   INSTITUCION: process.env.INSTITUCION ?? 'Universidad Tecnológica de Tecámac',
   LUGAR: process.env.LUGAR ?? 'Tecámac, Estado de México',
 }
