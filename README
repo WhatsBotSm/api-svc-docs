@@ -1,4 +1,0 @@
-# Motor de Generación de Documentos
-
-Este repositorio contiene la lógica y los procesos necesarios para generar documentos de manera automatica para los formatos de **UTTEC-DUAL**, 
-utilizando la información personal (api-svc-personal) y académica (api-svc-academy) recopilada para rellenar los formatos correspondientes
