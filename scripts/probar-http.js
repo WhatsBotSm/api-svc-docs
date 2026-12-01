@@ -1,5 +1,7 @@
 // Pruebas HTTP de api-svc-docs contra un academy FALSO. Genera un par de llaves de prueba, levanta docs en
-// PRUEBA_PORT (4093) y comprueba sesión, reenvío del token, errores de academy y la descarga de PDF y Word.
+// PRUEBA_PORT (4093) y comprueba sesión, reenvío del token, errores de academy y la descarga de Excel y PDF.
+// LibreOffice se sustituye por un soffice FALSO (verifica que recibe un .xlsx y deja un PDF mínimo); una segunda
+// instancia sin LibreOffice comprueba que el PDF responde 503 y el Excel sigue funcionando.
 // Uso: npm run probar:http
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -14,6 +16,16 @@ import { ejemploImprimible } from './ejemplo-imprimible.js'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'probar-docs-'))
 const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 })
 fs.writeFileSync(path.join(dir, 'pub.pem'), publicKey.export({ type: 'spki', format: 'pem' }))
+// soffice falso: mismos argumentos que LibreOffice (--outdir dir entrada.xlsx)
+const sofficeFalso = path.join(dir, 'soffice-falso.mjs')
+fs.writeFileSync(sofficeFalso, `#!${process.execPath}
+import fs from 'node:fs'
+import path from 'node:path'
+const a = process.argv.slice(2)
+const out = a[a.indexOf('--outdir') + 1], entrada = a.at(-1)
+if (!a.includes('--headless') || fs.readFileSync(entrada).subarray(0, 2).toString() !== 'PK') process.exit(3)
+fs.writeFileSync(path.join(out, path.basename(entrada, '.xlsx') + '.pdf'), '%PDF-1.4 falso')
+`, { mode: 0o755 })
 const firmar = (claims, opts = {}, llave = privateKey) =>
   jwt.sign(claims, llave, { algorithm: 'RS256', issuer: 'api-svc-personal', audience: 'uttec-dual', expiresIn: '5m', ...opts })
 
@@ -38,22 +50,29 @@ await new Promise((r) => academy.listen(0, '127.0.0.1', r))
 
 const PUERTO = Number(process.env.PRUEBA_PORT ?? 4093)
 const BASE = `http://127.0.0.1:${PUERTO}/api`
-const docs = spawn(process.execPath, [fileURLToPath(new URL('../app.js', import.meta.url))], {
-  env: {
-    ...process.env, DOTENV_CONFIG_PATH: '/dev/null', PORT: String(PUERTO), JWT_PUBLIC_KEY_PATH: path.join(dir, 'pub.pem'),
-    API_URL_ACADEMY: `http://127.0.0.1:${academy.address().port}/api`, TIMEOUT_ACADEMY_MS: '1500', NUM_REQ_MAX_API: '1000',
-  },
-  stdio: ['ignore', 'ignore', 'inherit'],
-})
-for (let i = 0; i < 50; i++) {
-  try { if ((await fetch(BASE.replace(/\/api$/, '/health'))).ok) break } catch {}
-  await new Promise((r) => setTimeout(r, 100))
+const BASE_SIN_LO = `http://127.0.0.1:${PUERTO + 1}/api`
+async function levantar(puerto, soffice) {
+  const p = spawn(process.execPath, [fileURLToPath(new URL('../app.js', import.meta.url))], {
+    env: {
+      ...process.env, DOTENV_CONFIG_PATH: '/dev/null', PORT: String(puerto), JWT_PUBLIC_KEY_PATH: path.join(dir, 'pub.pem'),
+      API_URL_ACADEMY: `http://127.0.0.1:${academy.address().port}/api`, TIMEOUT_ACADEMY_MS: '1500', NUM_REQ_MAX_API: '1000', SOFFICE_PATH: soffice,
+    },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  })
+  p.stderr.on('data', (t) => { if (!/\[convertir\]/.test(t)) process.stderr.write(t) }) // el 503 esperado del PDF no ensucia la salida
+  for (let i = 0; i < 50; i++) {
+    try { if ((await fetch(`http://127.0.0.1:${puerto}/health`)).ok) break } catch {}
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  return p
 }
+const docs = await levantar(PUERTO, sofficeFalso)
+const docsSinLO = await levantar(PUERTO + 1, path.join(dir, 'no-existe', 'soffice'))
 
 let ok = 0, mal = 0
 const check = (n, c, extra = '') => { if (c) { ok++; console.log(`  ✔ ${n}`) } else { mal++; console.log(`  ✘ ${n} ${extra}`) } }
-async function pedir(ruta, token, headers = {}) {
-  const r = await fetch(BASE + ruta, { headers: { ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}) } })
+async function pedir(ruta, token, headers = {}, base = BASE) {
+  const r = await fetch(base + ruta, { headers: { ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}) } })
   const buf = Buffer.from(await r.arrayBuffer())
   let json = null
   try { json = JSON.parse(buf.toString()) } catch {}
@@ -73,7 +92,8 @@ try {
 
   console.log('— validación')
   r = await pedir('/formatos/abc/documento', token); check('id no numérico → 400', ...st(r, 400))
-  r = await pedir('/formatos/1/documento?tipo=xls', token); check('tipo distinto de pdf/docx → 400', ...st(r, 400))
+  r = await pedir('/formatos/1/documento?tipo=docx', token); check('Word ya no se genera → 400', ...st(r, 400))
+  r = await pedir('/formatos/1/documento?tipo=xls', token); check('tipo distinto de pdf/xlsx → 400', ...st(r, 400))
 
   console.log('— errores de academy')
   r = await pedir('/formatos/600/documento', token); check('academy dice 403 (sin relación) → 403 con su mensaje', r.status === 403 && /relación/.test(r.json?.error ?? ''), JSON.stringify(r.json))
@@ -90,12 +110,17 @@ try {
     (r.headers.get('content-disposition') ?? '').includes(`filename*=UTF-8''${encodeURIComponent('FOR-GSE-SAC-01-Ñ_P1_20231005.pdf')}`), r.headers.get('content-disposition'))
   check('el token del usuario y el idTrackingReq llegan a academy', recibidas[0]?.auth === `Bearer ${token}` && recibidas[0]?.id === 'rastreo-123' && recibidas[0]?.url === '/api/formatos/4/imprimible', JSON.stringify(recibidas[0]))
   check('Cache-Control: no-store (el documento lleva datos personales)', r.headers.get('cache-control') === 'no-store')
-  for (const [id, clave] of [[1, 'K'], [2, 'L'], [3, 'M'], [5, 'O']]) {
-    r = await pedir(`/formatos/${id}/documento?tipo=docx`, token)
-    check(`Word del formato ${clave}: 200 y archivo .docx`, r.status === 200 && r.buf.subarray(0, 2).toString() === 'PK' &&
-      (r.headers.get('content-type') ?? '').includes('wordprocessingml') && /\.docx"/.test(r.headers.get('content-disposition') ?? ''), `(${r.status})`)
+  for (const [id, clave] of [[1, 'K'], [2, 'L'], [3, 'M'], [4, 'Ñ'], [5, 'O']]) {
+    r = await pedir(`/formatos/${id}/documento?tipo=xlsx`, token)
+    check(`Excel oficial del formato ${clave}: 200 y archivo .xlsx`, r.status === 200 && r.buf.subarray(0, 2).toString() === 'PK' &&
+      (r.headers.get('content-type') ?? '').includes('spreadsheetml') && /\.xlsx"/.test(r.headers.get('content-disposition') ?? ''), `(${r.status})`)
   }
   r = await pedir('/formatos/1/documento?tipo=PDF', token); check('tipo sin distinguir mayúsculas', ...st(r, 200))
+
+  console.log('— sin LibreOffice')
+  r = await pedir('/formatos/1/documento', token, {}, BASE_SIN_LO)
+  check('PDF → 503 que sugiere descargar el Excel', r.status === 503 && /Excel/.test(r.json?.error ?? ''), `(${r.status} ${JSON.stringify(r.json)})`)
+  r = await pedir('/formatos/1/documento?tipo=xlsx', token, {}, BASE_SIN_LO); check('el Excel sigue saliendo', ...st(r, 200))
 
   console.log('— academy caído')
   await new Promise((res) => academy.close(res))
@@ -105,6 +130,7 @@ try {
   console.log(`\nRESULTADO: ${ok} ok, ${mal} fallos`)
 } finally {
   docs.kill()
+  docsSinLO.kill()
   if (!caido) academy.close()
   fs.rmSync(dir, { recursive: true, force: true })
 }

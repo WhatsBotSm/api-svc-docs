@@ -1,28 +1,47 @@
 # api-svc-docs
 
 Genera los documentos imprimibles de los formatos oficiales de Educación Dual de la UTTEC
-(FOR-GSE-SAC-01-K, L, M, Ñ y O) en **PDF** y **Word**, con los datos que ya capturaron los actores en
+(FOR-GSE-SAC-01-K, L, M, Ñ y O) en **Excel** (la plantilla oficial llenada) y **PDF**, con los datos que ya capturaron los actores en
 UTTEC-DUAL (propuesta técnica §10: los formatos son la salida del proceso y se conservan para firma autógrafa).
 
 ## Cómo funciona
 
 ```
-front ──GET /api/formatos/:id/documento?tipo=pdf|docx (JWT)──▶ docs
+front ──GET /api/formatos/:id/documento?tipo=pdf|xlsx (JWT)──▶ docs
 docs  ──GET /api/formatos/:id/imprimible (mismo JWT)──────────▶ academy (decide si el usuario puede verlo)
-docs: imprimible → mapper del formato → modelo de documento → renderer (docx | pdf) → descarga
+docs: imprimible → llena la plantilla oficial (exceljs) → xlsx ──(LibreOffice)──▶ pdf
 ```
 
 - **Sin base de datos.** docs no guarda ni consulta datos por su cuenta: los pide a academy con el token del usuario,
   así la autorización (cuenta activa, permisos y relación con la asignación) vive en un solo lugar.
-- **Un modelo, dos salidas.** Cada formato tiene un mapper (`src/documentos/mappers/formatos.js`) que produce un modelo
-  de bloques (`src/documentos/modelo.js`); el Word (`docx`) y el PDF (`pdfkit`, JavaScript puro, sin LibreOffice ni
-  navegador en el servidor) salen del mismo modelo y no se pueden contradecir.
-- **Fieles al formato oficial.** Mismos rótulos y orden que los formatos actuales (Propuesta de Solución, figuras 6a a
-  10a). Lo que el sistema no guarda queda en blanco para llenarse a mano: firmas del Responsable de la UE y del
-  Director(a), filas FR y SD del calendario del O y el tiempo en plataforma de autoestudio del M.
-- **Referencia de cada generación** (propuesta §10.2, recomendado): el pie lleva fecha, cuenta que lo generó, estatus
-  del formato y una huella (sha-256) de los datos con los que se generó.
+- **Las plantillas oficiales.** `plantillas/FOR-GSE-SAC-01-{K,L,M,N,O}.xlsx` son los formatos V0 de la universidad
+  (`N` = Ñ). docs los llena celda por celda (`src/documentos/llenado/`) y conserva logo, celdas combinadas, pie
+  (Versión, HOJA x DE y, código), escala y área de impresión; las hojas de instrucciones se quitan. Cuando hay más
+  renglones que en la plantilla (actividades, competencias, matrices), se repiten los de la plantilla con su formato
+  (`src/documentos/hoja.js`).
+- **Un Excel, dos salidas.** El PDF es ese mismo Excel convertido con LibreOffice sin pantalla, así que no se pueden
+  contradecir. Si LibreOffice falla o no está instalado, el PDF responde 503 y el Excel sigue saliendo.
+- **Llenado como el instructivo de cada formato:** fecha «07 de enero de 2025», asignatura «Nombre / 7°», campos
+  «Ing. Nombre» y firmas con grado y nombre en mayúsculas; la ponderación del K suma 100 %; en el Ñ solo las
+  actividades UE llevan matriz, marcadas con X; en el O el cuatrimestre va con letra, el periodo de cada matriz sale
+  de los reportes Ñ y la fila FP del calendario se llena. Los encabezados de nivel de la plantilla (SE NA SA DE AU)
+  se sustituyen por la escala del programa en orden ascendente (2024: NA R B A E).
+- Lo que el sistema no guarda queda en blanco para llenarse a mano: firmas del Responsable de la UE y del Director(a),
+  filas FR y SD del calendario del O y el tiempo en plataforma de autoestudio del M.
+- **Referencia de cada generación** (propuesta §10.2, recomendado): fecha, cuenta que lo generó, estatus del formato y
+  una huella (sha-256) de los datos van en el encabezado de cada hoja (letra de 6 pt, fuera del cuerpo del formato)
+  y en las propiedades del archivo.
 - La evidencia gráfica del Ñ se imprime como lista de URLs: docs **no descarga** direcciones que captura un usuario.
+
+## LibreOffice (para el PDF)
+
+| Equipo | Instalación |
+|---|---|
+| Servidor Debian | `sudo apt install libreoffice-calc-nogui fonts-liberation2` |
+| Mac (desarrollo) | Descargar de libreoffice.org; queda en `/Applications/LibreOffice.app/Contents/MacOS/soffice` |
+
+`SOFFICE_PATH` cambia la ruta; `PDF_TIMEOUT_MS` (60000) y `PDF_CONCURRENCIA` (2) limitan cada conversión y cuántas
+corren a la vez.
 
 ## Puesta en marcha
 
@@ -36,26 +55,26 @@ npm run devmode                   # puerto 4003
 |---|---|
 | `npm run devmode` / `npm run dev` | Arranque con recarga automática |
 | `npm start` | Arranque en producción |
-| `npm run probar:documentos` | Genera los 5 formatos en Word y PDF con datos de ejemplo y revisa su contenido (deja los archivos en `salida/`) |
-| `npm run probar:http` | Levanta docs contra un academy falso: sesión, reenvío del token, errores de academy y descargas |
+| `npm run probar:documentos` | Llena los 5 formatos con datos de ejemplo y revisa celda por celda (deja los archivos en `salida/`); el PDF solo si hay LibreOffice |
+| `npm run probar:http` | Levanta docs contra un academy falso y un LibreOffice falso: sesión, reenvío del token, errores y descargas |
 
 ## Rutas
 
 | Método | Ruta | Acceso |
 |---|---|---|
 | GET | `/health` | Público (fuera de `BASE_API`) |
-| GET | `/formatos/:id/documento?tipo=pdf` | JWT. `tipo` = `pdf` (por omisión) o `docx`. Quién puede descargarlo lo decide academy |
+| GET | `/formatos/:id/documento?tipo=pdf` | JWT. `tipo` = `pdf` (por omisión) o `xlsx`. Quién puede descargarlo lo decide academy |
 
 Respuestas: el archivo con `Content-Disposition: attachment` (p. ej. `FOR-GSE-SAC-01-Ñ_P1_20231005.pdf`, con nombre
 ASCII de respaldo). Errores: 401 sin sesión; 400 id o tipo inválido; 403/404 tal como los responda academy; 503 si
-academy no responde; 502 si responde algo inesperado.
+academy no responde o si no se pudo convertir a PDF; 502 si academy responde algo inesperado.
 
 ## Formatos
 
-| Formato | Hoja | Notas |
-|---|---|---|
-| K · Plan de Formación | carta vertical | Actividades del cuatrimestre de la asignación; la ponderación es en partes iguales por competencia (el sistema promedia sin pesos) |
-| L · Plan de Rotación | carta vertical | Listado de puestos del formato M |
-| M · Puesto de Aprendizaje | carta vertical | Una hoja por puesto |
-| Ñ · Reporte de Actividades | carta horizontal | Solo el parcial del reporte; niveles de la escala del programa (2020 o 2024); las actividades de asignaturas IE indican que las evalúa la Institución |
-| O · Seguimiento y Evaluación | carta horizontal | Matriz por competencia y parcial, y la calificación final por asignatura que captura el Mentor de UE |
+| Formato | Notas |
+|---|---|
+| K · Plan de Formación | Actividades del cuatrimestre de la asignación en su bloque (SÉPTIMO, OCTAVO…); ponderación en partes iguales que suman 100 % |
+| L · Plan de Rotación | Listado de puestos del formato M |
+| M · Puesto de Aprendizaje | Una hoja por puesto, cada una con logo y pie |
+| Ñ · Reporte de Actividades | Solo el parcial del reporte; una matriz por competencia con actividades UE |
+| O · Seguimiento y Evaluación | Una matriz por competencia y parcial con el periodo del reporte Ñ; calendario FP |
