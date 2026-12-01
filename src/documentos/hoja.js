@@ -114,11 +114,31 @@ export function combinar(ws, rango) {
   ws.mergeCells(rango)
 }
 
-// Escribe un valor conservando el estilo de la celda. `undefined` y null dejan la celda vacía.
+// Escribe un valor conservando el estilo de la celda. `undefined` y null dejan la celda vacía. Si la celda de la
+// plantilla no ajusta el texto en varias líneas, se reduce la letra para que quepa en lugar de cortarse (p. ej. el
+// nombre completo del programa educativo).
 export function escribir(ws, direccion, valor) {
   const celda = ws.getCell(direccion)
   celda.value = valor === undefined || valor === null ? null : valor
+  if (typeof celda.value === 'string' && celda.value && !celda.alignment?.wrapText) {
+    celda.alignment = { ...celda.alignment, shrinkToFit: true }
+  }
   return celda
+}
+
+// Ajusta el texto en varias líneas (celdas altas como las de actividades)
+export function ajustarTexto(celda) {
+  celda.alignment = { ...celda.alignment, wrapText: true, shrinkToFit: false }
+  return celda
+}
+
+// Copia el estilo de la fila `modelo` (columnas 1..ultimaCol) a las filas [desde..hasta]
+export function estiloDeFila(ws, modelo, desde, hasta) {
+  const origen = ws.getRow(modelo)
+  for (let r = desde; r <= hasta; r++) {
+    if (r === modelo) continue
+    for (let c = 1; c <= ws.columnCount; c++) ws.getRow(r).getCell(c).style = JSON.parse(JSON.stringify(origen.getCell(c).style ?? {}))
+  }
 }
 
 export const columna = COL

@@ -1,7 +1,7 @@
 // Formatos K (Plan de Formación), L (Plan de Rotación) y M (Puesto de Aprendizaje): se llenan sobre las plantillas
 // oficiales siguiendo sus instructivos de llenado (hojas "Llenado" de cada plantilla).
 import { abrirPlantilla, buscarFila, duplicarHoja } from '../plantilla.js'
-import { combinar, descombinarRegion, escribir, repetirFila } from '../hoja.js'
+import { ajustarTexto, combinar, descombinarRegion, escribir, estiloDeFila, repetirFila } from '../hoja.js'
 import {
   CUATRIMESTRE_TITULO, asignaturaConNivel, conGrado, empresa, firma, institucion, lugarYFecha, partesIguales,
   programa, proyecto, texto,
@@ -34,6 +34,8 @@ export async function llenarK(d) {
   if (renglones > 6) repetirFila(ws, INICIO + 5, renglones - 6)
   if (comps.length) {
     descombinarRegion(ws, INICIO, INICIO + renglones - 1)
+    // Los renglones vacíos de la plantilla no traen el formato del primero (negrita, centrado, ajuste de texto)
+    estiloDeFila(ws, INICIO, INICIO + 1, INICIO + renglones - 1)
     let r = INICIO
     for (const comp of comps) {
       const asigs = comp.asignaturas?.length ? comp.asignaturas : [{}]
@@ -62,7 +64,7 @@ export async function llenarK(d) {
     escribir(ws, `A${r}`, texto(x.no_competencia))                      // (14)
     escribir(ws, `B${r}`, texto(x.descripcion_actividad))               // (15)
     escribir(ws, `J${r}`, x.horas_dedicacion ?? null)                   // (16)
-    escribir(ws, `K${r}`, texto(x.entregable))                          // (17)
+    ajustarTexto(escribir(ws, `K${r}`, texto(x.entregable)))            // (17)
     escribir(ws, `M${r}`, x.ambito_evaluacion === 'UE' || x.ambito_evaluacion === 'IE' ? x.ambito_evaluacion : '') // (18)
     escribir(ws, `N${r}`, `${pond[i]}%`)                                // (19) suma 100 % en el cuatrimestre
   })

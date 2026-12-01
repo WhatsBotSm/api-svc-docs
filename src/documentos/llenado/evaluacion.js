@@ -44,7 +44,8 @@ export async function llenarN(d) {
 
   escribir(ws, 'C6', texto(c.numero_reporte) || parcial)                // (1)
   escribir(ws, 'G6', fechaLarga(c.fecha_elaboracion))                    // (2)
-  escribir(ws, 'L6', periodo(c.periodo_inicio, c.periodo_fin))           // (3)
+  const celdaPeriodo = escribir(ws, 'L6', periodo(c.periodo_inicio, c.periodo_fin)) // (3)
+  celdaPeriodo.font = { ...celdaPeriodo.font, size: 8 } // a 10 pt «dd de mes de aaaa al dd de mes de aaaa» no cabe en dos líneas
   escribir(ws, 'E7', proyecto(d, c))                                     // (4)
   escribir(ws, 'E8', empresa(d))                                         // (5)
   escribir(ws, 'E9', institucion(d))                                     // (6)
