@@ -64,6 +64,7 @@ npm run devmode                   # puerto 4003
 |---|---|---|
 | GET | `/health` | Público (fuera de `BASE_API`) |
 | GET | `/formatos/:id/documento?tipo=pdf` | JWT. `tipo` = `pdf` (por omisión) o `xlsx`. Quién puede descargarlo lo decide academy |
+| POST | `/formatos/:id/vista-previa` | JWT. `{ contenido }`: PDF del formato con lo que el usuario está capturando, sin guardarlo (`inline`; cada hoja dice «VISTA PREVIA, SIN GUARDAR»). Lo demás y quién puede verlo, como la descarga |
 
 Respuestas: el archivo con `Content-Disposition: attachment` (p. ej. `FOR-GSE-SAC-01-Ñ_P1_20231005.pdf`, con nombre
 ASCII de respaldo). Errores: 401 sin sesión; 400 id o tipo inválido; 403/404 tal como los responda academy; 503 si

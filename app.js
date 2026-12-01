@@ -36,7 +36,7 @@ app.use((req, res, next) => {
 // Credenciales y datos personales fuera del log de peticiones
 const SENSIBLES = new Set([
   'authorization', 'cookie', 'x-internal-token',
-  'password', 'actual', 'nueva', 'token',
+  'password', 'actual', 'nueva', 'token', 'contenido', // contenido: lo que se captura en la vista previa
   'nombre', 'apellido_paterno', 'apellido_materno', 'telefono', 'correo', 'usuario', 'matricula', 'id_externo',
 ])
 const redact = (valor, nivel = 0) => {

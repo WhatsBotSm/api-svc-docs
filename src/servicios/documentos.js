@@ -37,16 +37,21 @@ export function nombreArchivo(imprimible, ext) {
   return { utf8: `${base}.${ext}`, ascii: `${ascii(base)}.${ext}` }
 }
 
-export async function generarXlsx(imprimible, user) {
+export async function generarXlsx(imprimible, user, prefijo = '') {
   const wb = await llenarFormato(imprimible)
-  marcar(wb, referencia(imprimible, user), imprimible)
+  marcar(wb, prefijo + referencia(imprimible, user), imprimible)
   return Buffer.from(await wb.xlsx.writeBuffer())
+}
+
+function idFormato(idTexto) {
+  const id = typeof idTexto === 'string' && /^\d+$/.test(idTexto) ? Number(idTexto) : NaN
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, 'id de formato inválido')
+  return id
 }
 
 // GET /formatos/:id/documento?tipo=pdf|xlsx
 export async function generar(user, token, idTexto, tipoTexto = 'pdf', idTrackingReq) {
-  const id = typeof idTexto === 'string' && /^\d+$/.test(idTexto) ? Number(idTexto) : NaN
-  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, 'id de formato inválido')
+  const id = idFormato(idTexto)
   const tipo = String(tipoTexto).toLowerCase()
   if (!TIPOS[tipo]) throw new HttpError(400, 'tipo debe ser pdf o xlsx')
 
@@ -54,4 +59,17 @@ export async function generar(user, token, idTexto, tipoTexto = 'pdf', idTrackin
   const xlsx = await generarXlsx(imprimible, user)
   const contenido = tipo === 'pdf' ? await xlsxAPdf(xlsx, idTrackingReq) : xlsx
   return { contenido, contentType: TIPOS[tipo], nombre: nombreArchivo(imprimible, tipo) }
+}
+
+// POST /formatos/:id/vista-previa { contenido }: el PDF del formato oficial con lo que el usuario está capturando y
+// aún no guarda. Solo se sustituye formato.contenido; lo demás (y si puede verlo) sale de academy como en la
+// descarga. No se guarda nada, y el encabezado de cada hoja dice que es una vista previa.
+export async function vistaPrevia(user, token, idTexto, cuerpo, idTrackingReq) {
+  const id = idFormato(idTexto)
+  const contenido = cuerpo?.contenido
+  if (!contenido || typeof contenido !== 'object' || Array.isArray(contenido)) throw new HttpError(400, 'contenido debe ser un objeto')
+  const imprimible = await obtenerImprimible(id, token, idTrackingReq)
+  imprimible.formato = { ...imprimible.formato, contenido }
+  const xlsx = await generarXlsx(imprimible, user, 'VISTA PREVIA, SIN GUARDAR · ')
+  return { contenido: await xlsxAPdf(xlsx, idTrackingReq), contentType: TIPOS.pdf, nombre: nombreArchivo(imprimible, 'pdf') }
 }

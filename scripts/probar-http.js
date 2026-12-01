@@ -71,8 +71,12 @@ const docsSinLO = await levantar(PUERTO + 1, path.join(dir, 'no-existe', 'soffic
 
 let ok = 0, mal = 0
 const check = (n, c, extra = '') => { if (c) { ok++; console.log(`  ✔ ${n}`) } else { mal++; console.log(`  ✘ ${n} ${extra}`) } }
-async function pedir(ruta, token, headers = {}, base = BASE) {
-  const r = await fetch(base + ruta, { headers: { ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}) } })
+async function pedir(ruta, token, headers = {}, base = BASE, cuerpo) {
+  const r = await fetch(base + ruta, {
+    method: cuerpo === undefined ? 'GET' : 'POST',
+    headers: { ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}), ...(cuerpo === undefined ? {} : { 'content-type': 'application/json' }) },
+    body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
+  })
   const buf = Buffer.from(await r.arrayBuffer())
   let json = null
   try { json = JSON.parse(buf.toString()) } catch {}
@@ -116,6 +120,17 @@ try {
       (r.headers.get('content-type') ?? '').includes('spreadsheetml') && /\.xlsx"/.test(r.headers.get('content-disposition') ?? ''), `(${r.status})`)
   }
   r = await pedir('/formatos/1/documento?tipo=PDF', token); check('tipo sin distinguir mayúsculas', ...st(r, 200))
+
+  console.log('— vista previa con lo que se está capturando')
+  r = await pedir('/formatos/4/vista-previa', null, {}, BASE, { contenido: {} }); check('sin token → 401', ...st(r, 401))
+  r = await pedir('/formatos/4/vista-previa', token, {}, BASE, { contenido: [1] }); check('contenido que no es objeto → 400', ...st(r, 400))
+  r = await pedir('/formatos/4/vista-previa', token, {}, BASE, {}); check('sin contenido → 400', ...st(r, 400))
+  r = await pedir('/formatos/600/vista-previa', token, {}, BASE, { contenido: {} }); check('academy decide quién la ve (403)', ...st(r, 403))
+  recibidas.length = 0
+  r = await pedir('/formatos/4/vista-previa', token, {}, BASE, { contenido: { marco_teorico: 'Texto sin guardar' } })
+  check('PDF para mostrarse en la página (inline)', r.status === 200 && r.headers.get('content-type') === 'application/pdf' && r.buf.subarray(0, 5).toString() === '%PDF-' &&
+    /^inline;/.test(r.headers.get('content-disposition') ?? ''), `(${r.status} ${r.headers.get('content-disposition')})`)
+  check('pide a academy el formato con el token del usuario', recibidas[0]?.url === '/api/formatos/4/imprimible' && recibidas[0]?.auth === `Bearer ${token}`)
 
   console.log('— sin LibreOffice')
   r = await pedir('/formatos/1/documento', token, {}, BASE_SIN_LO)
