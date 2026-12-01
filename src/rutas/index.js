@@ -6,7 +6,7 @@ const router = express.Router()
 
 router.get('/', (_, res) => res.send('UTTEC-DUAL - Servicio Docs!'))
 
-// Documento imprimible de un formato (K, L, M, Ñ u O): ?tipo=pdf (por omisión) o ?tipo=docx.
+// Formato oficial (K, L, M, Ñ u O) llenado: ?tipo=pdf (por omisión) o ?tipo=xlsx (la plantilla oficial de Excel).
 // Quién puede descargarlo lo decide academy (relación con la asignación) al pedirle los datos con este token.
 router.get('/formatos/:id/documento', middlewares.verificaToken, controllers.documentos.generar)
 
